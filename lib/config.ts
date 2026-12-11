@@ -1,0 +1,33 @@
+// 撮影に合わせて変えたい値は、ここにまとめておく
+
+export type AgentId = "A" | "B";
+
+export const AGENTS: Record<AgentId, { label: string; code: string }> = {
+  A: { label: "AGENT A", code: "NOCTURNE" },
+  B: { label: "AGENT B", code: "K-17" },
+};
+
+export const FIRST_TURN: AgentId = "A";
+
+export const HEADER_TITLE = "SVYAZ-7 :: SECURE LINE 07";
+export const CHANNEL = "CH#07";
+export const FREQUENCY = "7.215MHz";
+
+/** 1 通の最大文字数(画面の 1 行に収まる長さ) */
+export const MAX_LEN = 40;
+
+/** ログに残す件数(古いものから消える) */
+export const LOG_LIMIT = 8;
+
+/** 曲。public/ に置いた MIDI ファイルのパス */
+export const SONG_URL = "/songs/senmeri.mid";
+export const SONG_MODE: "melody" | "chords" = "melody";
+
+/** 解読アニメーションの長さ(ミリ秒) = 基本 + 1 文字あたり */
+export const DECRYPT_BASE_MS = 1400;
+export const DECRYPT_PER_CHAR_MS = 45;
+/** 解読中の表示を更新する間隔(ミリ秒)。カメラ越しにちらつかないよう、細かすぎない値に */
+export const DECRYPT_TICK_MS = 70;
+
+/** 押した鍵を光らせておく最短時間(BLE キーボードは押してすぐ離すため) */
+export const KEY_LIGHT_MS = 220;
