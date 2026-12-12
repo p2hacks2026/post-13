@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "analyze:layout": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/analyze-layout.mjs",
     "start": "next start"
   },
   "dependencies": {
