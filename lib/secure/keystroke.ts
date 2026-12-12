@@ -1,16 +1,15 @@
-// 打鍵の中継。受信側は返事をしないので、取りこぼしても困らないように、
-// 毎フレームに「最近の打鍵」をまとめて載せ直す。受信側は番号を見て、まだ知らない分だけを拾う。
-// 打った時刻も載せるので、フレームの間隔より細かい、弾いたとおりのリズムを再現できる。
+// 打鍵の中継。受信側は返事をしないので、毎フレームに最近の打鍵を全部載せ、
+// 受信側は通し番号を見て、まだ知らない分だけを拾う。
 
 import { randomBytes } from "@noble/hashes/utils.js";
 import { PAYLOAD } from "./broadcast";
 
-/** テイクのやり直し。文字ではないが、打鍵と同じ列に並べて順番を守る */
+/** やり直し。打鍵と同じ列に並べて順番を守る */
 export const RESET = "\x12";
 
-const HEAD = 4 + 4 + 4 + 1; // 放送の ID / 今の時刻 / これまでの打鍵数 / 載せる数
-const ITEM = 1 + 2; // 文字 / 何 10 ミリ秒前か
-/** 1 フレームに載せる打鍵の数。これだけ打つあいだ聞こえなかったときだけ、抜けが出る */
+// ID 4 | 現在時刻 4 | 打鍵の総数 4 | 載せた数 1 | (文字 1 | 何 10 ミリ秒前か 2) × 載せた数
+const HEAD = 13;
+const ITEM = 3;
 export const WINDOW = Math.min(255, Math.floor((PAYLOAD - HEAD) / ITEM));
 
 const isKey = (ch: string) => /^[a-z0-9?!,.\- \n\b\x12]$/.test(ch);
@@ -20,7 +19,6 @@ export class KeyLog {
   private total = 0;
   private recent: { ch: string; t: number }[] = [];
 
-  /** t: 送信側の時計(ミリ秒)。pack と同じ時計を使う */
   press(ch: string, t: number) {
     if (!isKey(ch)) return;
     this.total++;
@@ -36,23 +34,21 @@ export class KeyLog {
     view.setUint32(8, this.total);
     out[12] = this.recent.length;
     this.recent.forEach(({ ch, t }, i) => {
-      out[HEAD + i * ITEM] = ch.charCodeAt(0);
-      view.setUint16(HEAD + i * ITEM + 1, Math.min(0xffff, Math.max(0, Math.round((now - t) / 10))));
+      const at = HEAD + i * ITEM;
+      const ago = Math.round((now - t) / 10);
+      out[at] = ch.charCodeAt(0);
+      view.setUint16(at + 1, Math.min(0xffff, Math.max(0, ago)));
     });
     return out;
   }
 }
 
-export type Heard =
-  /** at: 受信側の時計で、打鍵が起きた時刻(通信の遅れは含まない) */
-  | { type: "key"; ch: string; at: number }
-  /** 聞き逃した打鍵がある */
-  | { type: "gap" };
+export type Heard = { type: "key"; ch: string; at: number } | { type: "gap" };
 
 export class KeyReader {
   private id = "";
   private next = 0;
-  /** 受信側の時計 − 送信側の時計。いちばん早く届いたフレームを基準にする */
+  /** 受信側と送信側の時計の差。いちばん早く届いたフレームに合わせる */
   private offset = Infinity;
 
   unpack(bytes: Uint8Array, receivedAt: number): Heard[] {
@@ -65,20 +61,18 @@ export class KeyReader {
     if (bytes.length !== HEAD + count * ITEM || count > total) return [];
 
     if (id !== this.id) {
-      // ピアノ側のページが開き直された
       this.id = id;
       this.next = 0;
       this.offset = Infinity;
     }
     this.offset = Math.min(this.offset, receivedAt - now);
 
-    const heard: Heard[] = [];
     const first = total - count;
-    if (first > this.next) heard.push({ type: "gap" });
+    const heard: Heard[] = first > this.next ? [{ type: "gap" }] : [];
     for (let i = Math.max(0, this.next - first); i < count; i++) {
-      const ch = String.fromCharCode(bytes[HEAD + i * ITEM]);
-      const ago = view.getUint16(HEAD + i * ITEM + 1) * 10;
-      if (isKey(ch)) heard.push({ type: "key", ch, at: now - ago + this.offset });
+      const at = HEAD + i * ITEM;
+      const ch = String.fromCharCode(bytes[at]);
+      if (isKey(ch)) heard.push({ type: "key", ch, at: now - view.getUint16(at + 1) * 10 + this.offset });
     }
     this.next = Math.max(this.next, total);
     return heard;

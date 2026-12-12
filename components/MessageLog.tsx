@@ -1,40 +1,37 @@
 import { useEffect, useRef } from "react";
 import { garble, progressBlocks } from "@/lib/cipher";
 import type { AgentId } from "@/lib/config";
+import { useWindowEvent } from "@/lib/hooks";
 import type { Message } from "@/lib/terminalState";
+import type { Line } from "@/lib/useLink";
 
 interface Props {
   messages: Message[];
   /** この画面の工作員。null なら 1 台で 2 人が使うので、左右に分けず一覧にする */
   me: AgentId | null;
   /** 照合の状態。1 台で動かすときは使わない */
-  line: "exchanging" | "verify" | "waiting" | "open" | "cut";
+  line: Line;
   /** 読み合わせ用の数字 */
   code: string | null;
 }
 
+const LINE_LABEL = { exchanging: "EXCHANGING KEYS", verify: "UNVERIFIED", waiting: "UNVERIFIED", cut: "LINE CUT" };
+const SCROLL_STEP = 300;
 const DELIVERY = { sending: "SENDING", delivered: "DELIVERED", read: "READ" };
 
 export default function MessageLog({ messages, me, line, code }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const last = messages[messages.length - 1]?.id;
 
-  // 新しい文が来たら、いちばん下まで送る
   useEffect(() => {
     scroll.current?.scrollTo({ top: scroll.current.scrollHeight });
   }, [last, line]);
 
-  // 過去の文は PageUp / PageDown(またはホイール)で見る
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const dir = e.key === "PageUp" ? -1 : e.key === "PageDown" ? 1 : 0;
-      if (!dir) return;
-      e.preventDefault();
-      scroll.current?.scrollBy({ top: dir * 300 });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useWindowEvent("keydown", (e) => {
+    if (e.key !== "PageUp" && e.key !== "PageDown") return;
+    e.preventDefault();
+    scroll.current?.scrollBy({ top: e.key === "PageUp" ? -SCROLL_STEP : SCROLL_STEP });
+  });
 
   return (
     <div className="log">
@@ -43,7 +40,7 @@ export default function MessageLog({ messages, me, line, code }: Props) {
       ) : (
         <div className="log-code">
           <span className="dim">X25519 + ML-KEM-768</span>
-          <span>{{ exchanging: "EXCHANGING KEYS", verify: "UNVERIFIED", waiting: "UNVERIFIED", open: code, cut: "LINE CUT" }[line]}</span>
+          <span>{line === "open" ? code : LINE_LABEL[line]}</span>
         </div>
       )}
       {me !== null && <Verify line={line} code={code} />}

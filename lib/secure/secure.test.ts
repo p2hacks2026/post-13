@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import { Courier, type CourierEvent } from "./courier";
 import { deriveRoom, isStrongRoom, newRoom, type RoomKeys } from "./room";
-import { FRAME_SIZE, PAYLOAD_SIZE, Station, type Role } from "./station";
+import { FRAME_SIZE } from "./frame";
+import { PAYLOAD_SIZE, Station, type Role } from "./station";
 
 let keys: RoomKeys;
 before(async () => {
