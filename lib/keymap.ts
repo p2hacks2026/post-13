@@ -1,4 +1,4 @@
-// 鍵盤の配置。tsdk61_esp32_ble.ino の LAYOUT と同じ内容にしておくこと。
+// 鍵盤の配置。firmware/tsdk61_esp32_ble/tsdk61_esp32_ble.ino の LAYOUT と同じ内容にしておくこと。
 // MIDI ノート番号 → ESP32 が BLE キーボードとして送る文字
 
 export const BASE_MIDI = 36; // 最低音 C2
