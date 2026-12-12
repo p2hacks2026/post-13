@@ -15,6 +15,8 @@ import {
 import { hhmm } from "@/lib/cipher";
 import { ENTER, charFromKey, midiForChar } from "@/lib/keymap";
 import { SongPlayer } from "@/lib/song";
+import type { PianoEngine } from "@/lib/engine";
+import { SamplePiano } from "@/lib/samplePiano";
 import { PianoSynth } from "@/lib/synth";
 import { decryptingMessage, initialState, other, reducer } from "@/lib/terminalState";
 import AgentCard, { type AgentCardProps } from "./AgentCard";
@@ -33,7 +35,7 @@ export default function Terminal() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const synthRef = useRef<PianoSynth | null>(null);
+  const synthRef = useRef<Promise<PianoEngine> | null>(null);
   const songRef = useRef<SongPlayer | null>(null);
   const [tone, setTone] = useState({ pos: 0, len: 0 });
   const [songError, setSongError] = useState<string | null>(null);
@@ -43,8 +45,17 @@ export default function Terminal() {
 
   // 音の準備。ブラウザは操作があるまで音を出せないので、最初のキー入力の中で呼ぶ
   const ensureAudio = useCallback(async () => {
-    if (!synthRef.current) synthRef.current = new PianoSynth();
-    const synth = synthRef.current;
+    // 連打で二重に作らないよう、Promise ごと保持する。
+    // グランドピアノの録音を鳴らす。読み込めなければ内蔵シンセにする
+    synthRef.current ??= (async (): Promise<PianoEngine> => {
+      try {
+        return await SamplePiano.create();
+      } catch (e) {
+        console.warn("[ensureAudio] ピアノの録音を使えません。内蔵シンセを使います:", e);
+        return new PianoSynth();
+      }
+    })();
+    const synth = await synthRef.current;
     await synth.resume();
     if (!songRef.current) {
       try {
