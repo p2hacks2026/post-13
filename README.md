@@ -367,9 +367,20 @@ lib/
   keymap.ts         鍵盤の配置(.ino と同じ)と、キー入力 → 文字
   terminalState.ts  画面の状態(手番・入力中の文・ログ)と reducer
   midi.ts           MIDI ファイルの読み込み(ライブラリなし)
-  link.ts           相手の端末との通信(Supabase Realtime に 1 秒に 1 フレーム流す)
+  channel.ts        Supabase Realtime への接続
+  radio.ts          ピアノからの放送(送る側と聴く側)
+  link.ts           以前の版の、相手の端末との通信
+  useReceiver.ts    受信側の状態
+  useLink.ts        以前の版の、通信と照合の状態
+  useSong.ts        音源と曲の準備、鍵を押したときの音
+  hooks.ts          小さな共通のフック
   secure/room.ts    部屋の名前から鍵を作る
-  secure/station.ts 乱数放送局(鍵交換・暗号化・フレーム)
+  secure/frame.ts   1536 バイトのフレームと AES-GCM
+  secure/chain.ts   1 フレームごとに進む鍵
+  secure/keys.ts    受信側とピアノ側の鍵
+  secure/broadcast.ts ピアノからの放送の暗号
+  secure/keystroke.ts 打鍵の中継
+  secure/station.ts 以前の版の鍵交換と暗号
   secure/courier.ts 受け取りの確認と再送
   radio.ts          ピアノから受信側への一方通行の放送(Supabase Realtime)
   secure/keys.ts / broadcast.ts / keystroke.ts   放送の鍵・フレーム・打鍵の中継

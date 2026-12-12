@@ -1,51 +1,34 @@
-// 離れた 2 台をつなぐ通信。1 秒に 1 回、必ず 1 フレームを Supabase Realtime の Broadcast で流す。
-// 話していないときもダミーが流れるので、外からは、いつ話したかも文の長さも分からない。
-// 相手がいるかどうかも、Presence(Supabase に見える)ではなく、開けたフレームの有無で判断する。
-
-import { createClient } from "@supabase/supabase-js";
+import { connect, joinChannel, type Channel } from "./channel";
 import { FRAME_INTERVAL_MS, MAX_LEN, type AgentId } from "./config";
+import { every } from "./every";
 import { Courier, type CourierEvent } from "./secure/courier";
+import { frameDigits } from "./secure/frame";
 import { deriveRoom } from "./secure/room";
-import { decode, encode, every } from "./frameIo";
-import { Station, frameDigits } from "./secure/station";
+import { Station } from "./secure/station";
 
-export interface LinkStatus {
-  /** 自分が回線につながっている */
-  connected: boolean;
-  /** 鍵交換が済み、相手の声が聞こえている */
-  peer: boolean;
-  /** 相手が入力中 */
-  typing: boolean;
-  /** 同じ工作員で別の画面が開かれたので、こちらは止まった */
-  retired: boolean;
-  /** 読み合わせ用の数字。鍵交換が済むまでは null */
-  code: string | null;
-  /** 今の照合コードを、自分が確かめた */
-  verified: boolean;
-  /** 2 人とも確かめたので、文を送れる */
-  open: boolean;
-  /** いま流れた・聞こえた暗号文の一部 */
-  tx: string | null;
-  rx: string | null;
-}
+const EVENT = "f";
+const PEER_LOST_MS = FRAME_INTERVAL_MS * 5;
 
-export const OFFLINE: LinkStatus = {
+export const OFFLINE = {
   connected: false,
+  /** 鍵交換が済み、相手が聞こえている */
   peer: false,
   typing: false,
+  /** 同じ工作員で別の画面が開かれ、こちらは止まった */
   retired: false,
-  code: null,
+  /** 読み合わせる数字 */
+  code: null as string | null,
   verified: false,
+  /** 2 人とも照合した */
   open: false,
-  tx: null,
-  rx: null,
+  tx: null as string | null,
+  rx: null as string | null,
 };
+export type LinkStatus = typeof OFFLINE;
 
 export interface Link {
-  /** 送信する文を預ける。届くまで送り直す。戻り値は文の ID */
   send: (text: string, time: string) => string;
   reset: () => void;
-  /** 画面に出ていた照合コードが、相手と一致した */
   verify: (code: string) => void;
   setTyping: (typing: boolean) => void;
   markRead: (id: string) => void;
@@ -55,49 +38,40 @@ export interface Link {
 interface Options {
   room: string;
   me: AgentId;
-  onStatus: (s: LinkStatus) => void;
-  onEvent: (e: CourierEvent) => void;
+  onStatus: (status: LinkStatus) => void;
+  onEvent: (event: CourierEvent) => void;
   onError: (message: string) => void;
 }
 
-const EVENT = "f";
-/** これだけ相手のフレームが開けなければ、いないとみなす */
-const PEER_LOST_MS = FRAME_INTERVAL_MS * 5;
-
 export function openLink({ room, me, onStatus, onEvent, onError }: Options): Link {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("SUPABASE KEYS NOT SET (.env.local)");
-
-  const client = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  const client = connect();
   const courier = new Courier(MAX_LEN);
   let status = OFFLINE;
-  let closed = false;
-  /** 一致を確かめたコード。相手が替わるとコードも変わるので、そのときは確かめ直しになる */
   let verifiedCode: string | null = null;
-  let stopTimer = () => {};
+  let closed = false;
+  let channel: Channel | undefined;
+  let stop: (() => void) | undefined;
 
   const start = async () => {
     const keys = await deriveRoom(room);
     if (closed) return;
     const station = new Station(keys, me, Date.now());
-    const channel = client.channel(keys.channel, { config: { broadcast: { self: false } } });
     let heardAt = -Infinity;
+
+    // 相手が替わるとコードも変わる。そのときは照合からやり直す
     const checkCode = () => {
       courier.verified = station.code !== null && station.code === verifiedCode;
     };
-
-    const report = (next: Partial<LinkStatus> = {}) => {
+    const report = (change: Partial<LinkStatus>) => {
       checkCode();
-      const peer = status.connected && station.secure && performance.now() - heardAt < PEER_LOST_MS;
-      status = { ...status, ...next };
+      const connected = change.connected ?? status.connected;
+      const peer = connected && station.secure && performance.now() - heardAt < PEER_LOST_MS;
       status = {
         ...status,
-        retired: station.retired,
+        ...change,
         peer,
         typing: peer && courier.peerTyping,
+        retired: station.retired,
         code: station.code,
         verified: courier.verified,
         open: courier.open,
@@ -105,27 +79,28 @@ export function openLink({ room, me, onStatus, onEvent, onError }: Options): Lin
       onStatus(status);
     };
 
-    channel
-      .on("broadcast", { event: EVENT }, ({ payload }) => {
-        const frame = closed ? null : decode(payload?.d);
-        if (!frame) return;
-        const body = station.open(frame, Date.now());
-        if (!body) return;
+    const joined = joinChannel(client, {
+      name: keys.channel,
+      event: EVENT,
+      onFrame: (frame) => {
+        const payload = station.open(frame, Date.now());
+        if (!payload) return;
         heardAt = performance.now();
-        checkCode(); // 相手が替わっていたら、中身を受け取る前に閉じる
-        for (const e of courier.unpack(body)) onEvent(e);
+        checkCode();
+        courier.unpack(payload).forEach(onEvent);
         report({ rx: frameDigits(frame) });
-      })
-      .subscribe((s) => {
-        if (!closed) report({ connected: s === "SUBSCRIBED" }); // 再接続のたびにも呼ばれる
-      });
-
-    stopTimer = every(FRAME_INTERVAL_MS, () => {
-      if (closed) return;
-      if (!status.connected || station.retired) return report({ tx: null });
+      },
+      onConnected: (connected) => report({ connected }),
+    });
+    channel = joined;
+    stop = every(FRAME_INTERVAL_MS, () => {
+      if (!status.connected || station.retired) {
+        report({ tx: null });
+        return;
+      }
       checkCode();
       const frame = station.seal(courier.pack());
-      void channel.send({ type: "broadcast", event: EVENT, payload: { d: encode(frame) } });
+      joined.send(frame);
       report({ tx: frameDigits(frame) });
     });
   };
@@ -143,8 +118,8 @@ export function openLink({ room, me, onStatus, onEvent, onError }: Options): Lin
     markRead: (id) => courier.markRead(id),
     close: () => {
       closed = true;
-      stopTimer();
-      void client.removeAllChannels();
+      stop?.();
+      channel?.close();
     },
   };
 }
