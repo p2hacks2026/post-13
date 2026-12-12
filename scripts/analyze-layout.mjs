@@ -53,7 +53,7 @@ const slots = Object.values(current).sort((a, b) => a - b);
 
 const assign = (letters) => Object.fromEntries(letters.map((ch, i) => [ch, slots[i]]));
 
-// 変更前の配置(日本語ローマ字向け。#2 より前。git: a90f8ea^:lib/keymap.ts)。c / l / q / v は無い
+// 母音と子音で分けた案(日本語ローマ字向け。#2 より前の配置。git: a90f8ea^:lib/keymap.ts)。c / l / q / v は無い
 const BEFORE = {
   a: 50, i: 52, u: 53, e: 55, o: 57,
   k: 67, s: 69, t: 71, n: 72, h: 74, m: 76, y: 77, r: 79, w: 81, g: 83, z: 84, d: 86, b: 88, p: 89, j: 91,
@@ -64,7 +64,7 @@ const LAYOUTS = {
   "現在の配置": current,
   "アルファベット順(同じ鍵に a〜z)": assign(ALPHABET),
   "頻度順だけ(同じ鍵に、頻度の高い順に低い鍵から)": assign(Object.keys(FREQ)),
-  "変更前(母音が左・子音が右。日本語向け)": BEFORE,
+  "母音と子音で分けた案(母音が左・子音が右。日本語のローマ字向け)": BEFORE,
 };
 
 // ---------- 計算 ----------
@@ -162,5 +162,5 @@ for (const [sname, text] of Object.entries(SAMPLES)) {
 
 console.log("");
 console.log("注: 交互率が高いほど手が入れ替わる。移動/文字が小さいほど手の動きが少ない。");
-console.log("対応率 = サンプルの英字のうち、その配置で打てる文字の割合(変更前の配置は c / l / q / v が無い)。");
+console.log("対応率 = サンプルの英字のうち、その配置で打てる文字の割合(母音と子音で分けた案は c / l / q / v が無い)。");
 console.log("対応率が 100% 未満の配置は、打てない文字を数えていないので、他の配置と単純には比べられない。");
