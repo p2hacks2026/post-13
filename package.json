@@ -7,7 +7,7 @@
     "build": "next build",
     "analyze:layout": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/analyze-layout.mjs",
     "start": "serve out -l 3000",
-    "test": "tsx --test lib/secure/secure.test.ts"
+    "test": "tsx --test lib/secure/*.test.ts lib/*.test.ts"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",

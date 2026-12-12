@@ -11,8 +11,9 @@ import {
   type AgentId,
 } from "@/lib/config";
 import { hhmm } from "@/lib/cipher";
-import { ENTER, charFromKey, midiForChar } from "@/lib/keymap";
+import { BACKSPACE, ENTER, charFromKey, midiForChar } from "@/lib/keymap";
 import { OFFLINE, openLink, type Link } from "@/lib/link";
+import { newRoom } from "@/lib/secure/room";
 import { SongPlayer } from "@/lib/song";
 import type { PianoEngine } from "@/lib/engine";
 import { SamplePiano } from "@/lib/samplePiano";
@@ -57,6 +58,27 @@ export default function Terminal({ remote, configError }: Props) {
   const [linkError, setLinkError] = useState<string | null>(configError ?? null);
   const blockedRef = useRef(false);
   blockedRef.current = linkError !== null;
+
+  // 照合。2 人とも「一致した」と答えるまで、文は送れない
+  const [cut, setCut] = useState(false);
+  const line = cut ? "cut" : !link.code ? "exchanging" : !link.verified ? "verify" : !link.open ? "waiting" : "open";
+  const lineRef = useRef<typeof line>(line);
+  lineRef.current = line;
+  const codeRef = useRef(link.code);
+  codeRef.current = link.code;
+  /** 照合の答え。打ちかけの文と混ざらないよう、別に持つ */
+  const [answer, setAnswer] = useState("");
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  // 相手が替わってコードが変わったら、打ちかけの答えは捨てる
+  useEffect(() => setAnswer(""), [link.code]);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 3000);
+    return () => window.clearTimeout(id);
+  }, [notice]);
 
   const resetSong = useCallback(() => {
     const song = songRef.current;
@@ -139,9 +161,36 @@ export default function Terminal({ remote, configError }: Props) {
       const s = stateRef.current;
       const text = s.draft.trim();
       if (!canType(s) || !text) return;
+      if (me !== null && lineRef.current !== "open") return; // 照合が済むまで、打った文は残して待つ
       const time = hhmm();
       const id = linkRef.current?.send(text, time) ?? `${performance.now()}`;
       dispatch({ type: "send", id, time });
+    };
+    /** 照合の答えを決める */
+    const submitAnswer = () => {
+      const a = answerRef.current;
+      setAnswer("");
+      if (a === "MATCH" && codeRef.current) {
+        linkRef.current?.verify(codeRef.current);
+        setLink((l) => ({ ...l, verified: true }));
+      } else if (a === "CUT") {
+        linkRef.current?.close();
+        linkRef.current = null;
+        setLink(OFFLINE);
+        setCut(true);
+      }
+    };
+    const copyInvite = async () => {
+      if (room === null || me === null) return;
+      const to = other(me);
+      const url = new URL(window.location.href);
+      url.hash = `room=${room}&agent=${to}`;
+      try {
+        await navigator.clipboard.writeText(url.href);
+        setNotice(`INVITE LINK FOR AGENT ${to} COPIED`);
+      } catch {
+        setNotice("COPY FAILED. COPY THE ADDRESS BAR");
+      }
     };
     const onDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.key === "Process") {
@@ -151,6 +200,16 @@ export default function Terminal({ remote, configError }: Props) {
 
       // 監督用のキー(PC のキーボードで押す。曲は進まない)
       switch (e.key) {
+        case "F2": // 新しい部屋を作る。会話の途中では、誤って切れないよう何もしない
+          e.preventDefault();
+          if (stateRef.current.phase === "boot" || lineRef.current === "cut") {
+            window.location.assign(`${window.location.pathname}#room=${newRoom()}&agent=A`);
+          }
+          return;
+        case "F3": // 相手に渡すリンクをコピーする
+          e.preventDefault();
+          void copyInvite();
+          return;
         case "F7": // 手番を入れ替える
           e.preventDefault();
           dispatch({ type: "switchTurn" });
@@ -167,7 +226,8 @@ export default function Terminal({ remote, configError }: Props) {
           return;
         case "F10": // 送信(Enter と同じ)
           e.preventDefault();
-          send();
+          if (lineRef.current === "verify") submitAnswer();
+          else send();
           return;
         case "F1":
         case "F5":
@@ -207,7 +267,10 @@ export default function Terminal({ remote, configError }: Props) {
         litTimer.current = window.setTimeout(() => setLit(null), KEY_LIGHT_MS);
       }
 
-      if (ch === ENTER) send();
+      if (lineRef.current === "verify") {
+        if (ch === ENTER) submitAnswer();
+        else setAnswer((a) => (ch === BACKSPACE ? a.slice(0, -1) : (a + ch.toUpperCase()).slice(0, 10)));
+      } else if (ch === ENTER) send();
       else dispatch({ type: "type", ch });
     };
     const onUp = (e: KeyboardEvent) => songRef.current?.release(e.code || e.key);
@@ -221,7 +284,7 @@ export default function Terminal({ remote, configError }: Props) {
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [ensureAudio, resetSong]);
+  }, [ensureAudio, resetSong, room, me]);
 
   // 起動の演出: 1 行ずつ表示して、終わったらメイン画面へ
   const bootLines = [
@@ -254,6 +317,11 @@ export default function Terminal({ remote, configError }: Props) {
       <Stage>
         <BootScreen
           started={state.phase === "booting"}
+          blocked={linkError !== null}
+          hint={
+            notice ??
+            (me === null ? "F2 = NEW SECURE LINE FOR TWO STATIONS" : `F3 = COPY INVITE LINK FOR AGENT ${other(me)}   F2 = NEW LINE`)
+          }
           lines={bootLines.slice(0, state.bootLine)}
           error={linkError ?? songError}
         />
@@ -295,8 +363,15 @@ export default function Terminal({ remote, configError }: Props) {
 
   const promptAgent = me ?? (dec ? other(dec.from) : state.turn);
   const locked = me === null && !!dec;
+  const asking = me !== null && line === "verify";
+  const hint = locked
+    ? "INPUT LOCKED UNTIL DECRYPTED"
+    : asking
+      ? "MATCH / CUT"
+      : `${state.draft.length}/${MAX_LEN}   ${me === null || line === "open" ? "ENTER = SEND" : "HOLD UNTIL VERIFIED"}`;
   const linkText =
-    me === null
+    notice ??
+    (me === null
       ? null
       : link.retired
         ? `AGENT ${me} MOVED TO ANOTHER SCREEN`
@@ -304,7 +379,7 @@ export default function Terminal({ remote, configError }: Props) {
           ? "LINK DOWN"
           : link.peer
             ? "LINK OK"
-            : "SEARCHING FOR PEER";
+            : "SEARCHING FOR PEER");
 
   return (
     <Stage>
@@ -312,15 +387,15 @@ export default function Terminal({ remote, configError }: Props) {
         <Header imeWarn={imeWarn} />
         <div className="term-middle">
           <AgentCard {...card("A")} />
-          <MessageLog messages={state.messages} me={me} code={link.code} />
+          <MessageLog messages={state.messages} me={me} line={line} code={link.code} />
           <AgentCard {...card("B")} />
         </div>
         {me !== null && <OnAir tx={link.tx} rx={link.rx} />}
         <ComposeLine
-          prompt={AGENTS[promptAgent].code}
-          draft={state.draft}
+          prompt={asking ? "VERIFY" : AGENTS[promptAgent].code}
+          draft={asking ? answer : state.draft}
           locked={locked}
-          hint={locked ? "INPUT LOCKED UNTIL DECRYPTED" : `${state.draft.length}/${MAX_LEN}   ENTER = SEND`}
+          hint={hint}
         />
         <PianoBar lit={lit} />
         <Footer tonePos={tone.pos} toneLen={tone.len} error={songError} link={linkText} />

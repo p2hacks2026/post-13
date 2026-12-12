@@ -85,8 +85,13 @@ body {
 .boot-error {
   color: #ffd060;
 }
-.boot-press {
+.boot-bottom {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.boot-press {
   font-size: 48px;
 }
 
@@ -171,6 +176,22 @@ body {
   display: flex;
   justify-content: space-between;
   font-size: 32px;
+}
+/* 照合。2 人で数字を読み合わせるまで、文は送れない */
+.verify {
+  border: 3px solid var(--fg);
+  padding: 12px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.verify-code {
+  font-size: 72px;
+  line-height: 1;
+  width: min-content;
+  min-width: 17ch; /* 3 組ずつ 2 段 */
 }
 .log-scroll {
   flex: 1;
@@ -315,4 +336,117 @@ body {
 .footer-keys {
   display: flex;
   gap: 40px;
+}
+
+/* ---------- ピアノ側(/piano)。隠した PC で動かすので、準備のための小さな字だけ ---------- */
+.piano-side {
+  position: fixed;
+  inset: 0;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #000;
+  color: #2c6b41;
+  font-family: var(--font);
+  font-size: 22px;
+}
+.piano-side .alert {
+  color: #ffd060;
+}
+
+/* ---------- 受信側(/) ---------- */
+.receiver {
+  height: 100%;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.receiver-middle {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 20px;
+}
+.intercept {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border: 3px solid var(--fg);
+  overflow: hidden;
+}
+/* 流れてくる数字。新しいものほど下 */
+.numbers {
+  position: absolute;
+  inset: 0;
+  padding: 12px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: var(--dim);
+  white-space: pre;
+}
+.numbers-quiet {
+  color: #0f3d1e;
+  text-shadow: none;
+}
+.live {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 22px 40px;
+  background: var(--bg);
+  border-top: 3px solid var(--fg);
+  border-bottom: 3px solid var(--fg);
+}
+.live-text {
+  font-size: 104px;
+  line-height: 1.05;
+  min-height: 1.05em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.live-long {
+  font-size: 64px;
+}
+.live-hidden {
+  color: var(--dim);
+}
+.setup {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--bg);
+  text-align: center;
+}
+.setup-title {
+  font-size: 64px;
+  line-height: 1;
+}
+.telegrams {
+  width: 560px;
+  flex-shrink: 0;
+  border: 3px solid var(--fg);
+  padding: 14px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.telegram {
+  border-top: 3px solid #0f3d1e;
+  padding-top: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.telegram-time {
+  font-size: 28px;
+  line-height: 1;
+  color: var(--dim);
 }

@@ -34,3 +34,20 @@ export const DECRYPT_TICK_MS = 70;
 
 /** 押した鍵を光らせておく最短時間(BLE キーボードは押してすぐ離すため) */
 export const KEY_LIGHT_MS = 220;
+
+// ---- ピアノからの一方通行の放送(/ と /piano) ----
+
+/** フレームを流す間隔(ミリ秒)。短くすると早く届くが、Supabase の利用枠を早く使う */
+export const BROADCAST_INTERVAL_MS = 500;
+
+/** 受信側で、弾いてから表示するまでの遅れ(ミリ秒)。フレームの間隔より長くすると、弾いたリズムのまま出せる */
+export const PLAYBACK_DELAY_MS = 800;
+
+/** 1 文字が、数字から本当の文字に変わるまでの時間(ミリ秒) */
+export const REVEAL_MS = 420;
+
+/** 最後の打鍵から、大きな表示を消して数字だけに戻すまでの時間(ミリ秒) */
+export const QUIET_MS = 12_000;
+
+/** 1 通として受け取る最大の文字数 */
+export const RECEIVE_MAX_LEN = 200;

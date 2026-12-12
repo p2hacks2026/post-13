@@ -3,9 +3,22 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 const LABEL = "spy-terminal/v1";
+
+/** 部屋の名前に必要な長さ。newRoom() が作る 128 ビット分 */
+const MIN_ROOM = 22;
+
+/** 総当たりで当てられない、128 ビットの乱数の名前を作る */
+export const newRoom = () =>
+  btoa(String.fromCharCode(...randomBytes(16)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+
+/** 人が考えた短い名前は、総当たりで当てられるので受け付けない */
+export const isStrongRoom = (room: string) => /^[\w-]{1,64}$/.test(room) && room.length >= MIN_ROOM;
 
 export interface RoomKeys {
   /** Supabase のチャンネル名。ここから部屋の名前は読めない */
