@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import { Courier, type CourierEvent } from "./courier";
-import { deriveRoom, type RoomKeys } from "./room";
+import { deriveRoom, isStrongRoom, newRoom, type RoomKeys } from "./room";
 import { FRAME_SIZE, PAYLOAD_SIZE, Station, type Role } from "./station";
 
 let keys: RoomKeys;
@@ -11,6 +11,13 @@ before(async () => {
 const empty = new Uint8Array();
 const bytes = (s: string) => new TextEncoder().encode(s);
 const text = (b: Uint8Array | null) => b && new TextDecoder().decode(b);
+
+/** 照合が済んだ 2 人の伝令 */
+function couriers() {
+  const c = [new Courier(40), new Courier(40)];
+  for (const x of c) x.verified = x.peerVerified = true;
+  return c;
+}
 
 /** 鍵交換が済んだ 2 局。sent には流れたフレームがすべて入る */
 function pair(t = 1000) {
@@ -105,8 +112,7 @@ test("半分のフレームが消える回線で、途中で B が開き直し�
   const lost = () => (seed = (seed * 48271) % 2147483647) % 2 === 0;
   const a = new Station(keys, "A", 0);
   let b = new Station(keys, "B", 0);
-  const ca = new Courier(40);
-  const cb = new Courier(40);
+  const [ca, cb] = couriers();
   const got: { a: CourierEvent[]; b: CourierEvent[] } = { a: [], b: [] };
   const lines = (n: string) => Array.from({ length: 20 }, (_, i) => `${n}${i} ${"Z".repeat(30)}`);
   for (let t = 0; t < 400; t++) {
@@ -135,13 +141,43 @@ test("半分のフレームが消える回線で、途中で B が開き直し�
 });
 
 test("やり直しは未達の文を取り消して 1 回だけ届き、不正な中身は無視する", () => {
-  const a = new Courier(40);
-  const b = new Courier(40);
+  const [a, b] = couriers();
   a.send("GONE", "12:00");
   a.reset();
   assert.deepEqual(b.unpack(a.pack()), [{ type: "reset" }]);
   assert.deepEqual(b.unpack(a.pack()), []);
-  for (const bad of ["", "null", "[]", '{"m":[null,{"id":"x"},{"id":"aaaaaaaaaaaa","text":5}]}', `{"m":[{"id":"bbbbbbbbbbbb","text":"${"Z".repeat(41)}","time":"12:00"}]}`]) {
+  for (const bad of ["", "null", "[]", '{"v":true,"m":[null,{"id":"x"},{"id":"aaaaaaaaaaaa","text":5}]}', `{"v":true,"m":[{"id":"bbbbbbbbbbbb","text":"${"Z".repeat(41)}","time":"12:00"}]}`]) {
     assert.deepEqual(b.unpack(bytes(bad)), []);
   }
+});
+
+test("2 人とも照合するまで、文は外に出ず、届いても受け取らない", () => {
+  const a = new Courier(40);
+  const b = new Courier(40);
+  const swap = () => [b.unpack(a.pack()), a.unpack(b.pack())].flat();
+  a.send("SECRET", "12:00");
+  a.typing = true;
+  assert.ok(!text(a.pack())!.includes("SECRET"));
+  assert.deepEqual(swap(), []);
+
+  a.verified = true; // 片方だけ
+  assert.deepEqual([...swap(), ...swap()], []);
+  assert.ok(!text(a.pack())!.includes("SECRET"));
+  const forged = bytes('{"v":true,"m":[{"id":"cccccccccccc","text":"FAKE","time":"12:00"}]}');
+  assert.deepEqual(b.unpack(forged), []); // b はまだ照合していない
+
+  b.verified = true;
+  const got = [...swap(), ...swap()];
+  assert.deepEqual(got.flatMap((e) => (e.type === "letter" ? [e.letter.text] : [])), ["SECRET"]);
+
+  a.send("LATER", "12:00");
+  a.verified = false; // 相手が替わって、コードが変わった
+  assert.ok(!text(a.pack())!.includes("LATER"));
+});
+
+test("部屋の名前は自動で作ったものだけを受け付ける", () => {
+  const rooms = Array.from({ length: 1000 }, newRoom);
+  assert.ok(rooms.every((r) => r.length === 22 && isStrongRoom(r)));
+  assert.equal(new Set(rooms).size, rooms.length);
+  for (const weak of ["", "spy", "otonari-8f3k2", "A".repeat(65), "あ".repeat(30), "a b".repeat(10)]) assert.ok(!isStrongRoom(weak));
 });

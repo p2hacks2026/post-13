@@ -47,7 +47,7 @@ const ZERO_NONCE = new Uint8Array(NONCE);
 const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** 鍵を一方向に進める。進めたあとの鍵から、前の鍵は計算できない */
-class Chain {
+export class Chain {
   n = 0;
   constructor(private key: Uint8Array) {}
 

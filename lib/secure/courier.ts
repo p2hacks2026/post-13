@@ -1,5 +1,8 @@
 // 伝令。フレームは届かないことがあるので、受け取りの返事が来るまで、次のフレームに載せ直す。
 // 載せ直しても毎回別の鍵で暗号化されるので、外からは再送だと分からない。
+//
+// 2 人とも照合コードを確かめるまでは、文も入力中の印も載せず、届いた文も受け取らない。
+// 部屋の名前が漏れて誰かが割り込んでいても、最初の 1 通を渡す前に気づけるようにするため。
 
 import { bytesToHex, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { PAYLOAD_SIZE } from "./station";
@@ -26,6 +29,10 @@ const MAX_REMEMBERED = 2000;
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{12}$/.test(v);
 
 export class Courier {
+  /** 自分が、今の相手との照合コードを確かめた */
+  verified = false;
+  /** 相手も確かめたと言っている */
+  peerVerified = false;
   typing = false;
   peerTyping = false;
   private outbox: Item[] = [];
@@ -35,16 +42,21 @@ export class Courier {
 
   constructor(private maxLen: number) {}
 
+  /** 文をやりとりしてよいか */
+  get open() {
+    return this.verified && this.peerVerified;
+  }
+
   send(text: string, time: string): string {
     const id = bytesToHex(randomBytes(6));
     this.outbox.push({ id, text, time });
     return id;
   }
 
-  /** やり直し。まだ届いていない分は取り消す */
+  /** やり直し。まだ届いていない分は取り消す。照合の前なら、相手には伝えない */
   reset() {
     this.lastRead = null;
-    this.outbox = [{ id: bytesToHex(randomBytes(6)) }];
+    this.outbox = !this.open ? [] : [{ id: bytesToHex(randomBytes(6)) }];
   }
 
   markRead(id: string) {
@@ -53,8 +65,9 @@ export class Courier {
 
   /** 次のフレームに載せる中身 */
   pack(): Uint8Array {
+    if (!this.open) return utf8ToBytes(JSON.stringify({ v: this.verified }));
     const items = this.outbox.slice(0, MAX_ITEMS);
-    const head = { a: [...this.received].slice(-MAX_ACKS), r: this.lastRead, t: this.typing };
+    const head = { v: true, a: [...this.received].slice(-MAX_ACKS), r: this.lastRead, t: this.typing };
     for (;;) {
       const bytes = utf8ToBytes(JSON.stringify({ ...head, m: items }));
       if (bytes.length <= PAYLOAD_SIZE) return bytes;
@@ -72,7 +85,9 @@ export class Courier {
     }
     if (typeof p !== "object" || p === null) return [];
     const events: CourierEvent[] = [];
-    this.peerTyping = p.t === true;
+    this.peerVerified = p.v === true;
+    this.peerTyping = this.open && p.t === true;
+    if (!this.open) return events;
 
     const acks = new Set(Array.isArray(p.a) ? p.a.filter(isId) : []);
     const ids = this.outbox.filter((m) => acks.has(m.id)).map((m) => m.id);
