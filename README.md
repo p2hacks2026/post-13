@@ -14,6 +14,13 @@ P2HACKS2026 アピールシート。起動の手順・操作・暗号のしく�
 
 ピアノの鍵盤を叩くと、曲の音が鳴る。同じ打鍵が暗号化されて放送され、離れた受信側の画面で、流れる数字の中から文字として浮かび上がる。周りの人には、ただ演奏しているようにしか見えない。
 
+## 公開ページ
+
+- 受信側: https://spy-terminal.pages.dev/
+- ピアノ側: https://spy-terminal.pages.dev/piano
+
+ESP32 の鍵盤がなくても、PC のキーボードで試せる。受信側で **F3** を押し、コピーされたリンクを別のウィンドウ(または別の PC)で開いて文字を打つ。つなぎ方は「[ピアノから受信側へ放送する](#ピアノから受信側へ放送する)」。
+
 ## 対象ユーザ
 
 **スパイ。** スマホや PC で連絡をやりとりしていることを、周りに気づかれてはいけない人。
@@ -55,7 +62,7 @@ P2HACKS2026 アピールシート。起動の手順・操作・暗号のしく�
 
 実際に動かしたときの画面。
 
-受信側(`/`)。左の数字は、流れ続けている暗号文の一部。弾いた文字は、この中から浮かび上がり、右の「DECRYPTED」の一覧に残る。下の鍵盤は、弾かれた鍵が光る:
+受信側(`/`)。左の数字は、流れ続けている暗号文の一部。弾いた文字は、この中から浮かび上がり、右の「DECRYPTED」の一覧に残る。下の鍵盤は、弾かれた鍵が光る。画面上部の「SVYAZ-7 :: SECURE LINE 07」は、画面の中の通信端末の名前:
 
 ![受信側の画面](docs/images/05-receiver.png)
 
@@ -133,6 +140,8 @@ P2HACKS2026 アピールシート。起動の手順・操作・暗号のしく�
 
 ## 起動
 
+[Node.js](https://nodejs.org/) 22 以降が要る(`npm run analyze:layout` だけは 22.18 以降)。放送するには、先に「[Supabase の準備](#supabase-の準備)」で `.env.local` を作っておく。
+
 ```bash
 npm install
 npm run dev        # http://localhost:3000
@@ -147,9 +156,18 @@ npm start
 
 フォント(VT323)はビルド時にダウンロードして同梱されるので、一度ビルドすれば撮影現場がオフラインでも表示できます。
 
+## Supabase の準備
+
+ピアノと受信側をつなぐ通信に、Supabase Realtime を使う。テーブルの作成は不要。最初に 1 回だけ行う。
+
+1. [Supabase](https://supabase.com/dashboard) でプロジェクトを作る
+2. Realtime の Settings で、公開チャンネルへの接続(Allow public access)がオンになっていることを確認する
+3. `.env.example` を `.env.local` にコピーし、プロジェクトの URL と publishable キーを入れる(secret キーは入れない)
+4. 開発サーバーを動かしていたら、起動し直す。`npm start` や公開版で使う場合は、ビルドし直す(値はビルドのときに埋め込まれる)
+
 ## ピアノから受信側へ放送する
 
-先に「[Supabase の準備](#準備最初の-1-回)」を済ませておく。
+先に「[Supabase の準備](#supabase-の準備)」を済ませておく。公開ページを使うなら、準備は要らない。
 
 ### つなぎ方(最初の 1 回)
 
@@ -159,9 +177,12 @@ npm start
 
 鍵はそれぞれの PC のブラウザに保存されるので、2 回目からは `/` と `/piano` を開くだけでよい。
 
+1 台の PC で試すときは、`/` と `/piano` を別々のウィンドウで並べ、`/piano` のほうをクリックしてから PC のキーボードで打つ。
+
 ### 使うとき
 
 - ピアノ側の PC は、ESP32 とペアリングし、入力を英数にして、`/piano` のウィンドウを**一度クリックしておく**。ほかのウィンドウが手前にあると鍵が届かない(`CLICK THIS WINDOW` と出る)
+- 受信側は、F11 で全画面にするとそのまま撮影できる(マウスカーソルは画面上では消える)
 - 弾くと曲が 1 音進み、約 1 秒遅れて、弾いたリズムのまま受信側に文字が出る。DEL で消した様子もそのまま見える
 - ENT を押すと、その文が受信側の右の一覧に残る
 - 曲を変えるには、ピアノ側の画面に MIDI ファイルをドラッグするか、Tab で一覧を開いて選ぶ(一覧が開いているあいだは、弾いても送られない)
@@ -211,14 +232,7 @@ nonce 12 | 外側の鍵で AES-256-GCM[ 開始時刻 8 | 番号 4 | 包んだ共
 
 ## 離れた 2 台で使う(以前の版 `/chat`)
 
-Supabase Realtime で、暗号化した文を相手の画面に届ける。テーブルの作成は不要。
-
-### 準備(最初の 1 回)
-
-1. [Supabase](https://supabase.com/dashboard) でプロジェクトを作る
-2. Realtime の Settings で、公開チャンネルへの接続(Allow public access)がオンになっていることを確認する
-3. `.env.example` を `.env.local` にコピーし、プロジェクトの URL と publishable キーを入れる(secret キーは入れない)
-4. サーバーを起動し直す。公開する場合は、公開先の環境変数にも同じ 2 つを設定してからビルドする
+Supabase Realtime で、暗号化した文を相手の画面に届ける。先に「[Supabase の準備](#supabase-の準備)」を済ませておく。
 
 ### 開き方
 
@@ -247,7 +261,7 @@ Supabase Realtime で、暗号化した文を相手の画面に届ける。テ�
 
 話していなくても流し続けるので、枠を使う。2 台ともつないでいるあいだは毎秒 4 通(送信 2 + 受信 2)と数えられ、無料プランの月 200 万通なら約 138 時間分(2026 年 12 月時点。[最新の料金](https://supabase.com/docs/guides/realtime/pricing))。使い終わったらページを閉じる。間隔は `lib/config.ts` の `FRAME_INTERVAL_MS` で変えられる(2 台で同じ値にすること)。
 
-### 公開(Cloudflare Pages)
+## 公開(Cloudflare Pages)
 
 静的サイトとして `out/` に書き出して公開する。Supabase の 2 つの値はビルドのときに埋め込まれるので、`.env` か `.env.local` に入れてから実行する。
 
@@ -256,7 +270,9 @@ npm run build
 npx wrangler@4 pages deploy out --project-name spy-terminal --branch main
 ```
 
-GitHub に push しただけでは公開版は変わらない。変更したら、上の 2 行をもう一度実行する。
+初めてのときは、先に `npx wrangler@4 login` で Cloudflare にログインし、`npx wrangler@4 pages project create spy-terminal` でプロジェクトを作る。
+
+GitHub に push しただけでは公開版は変わらない。変更したら、ビルドからの 2 行をもう一度実行する。
 
 ## 撮影の手順(以前の版 `/chat`)
 
@@ -310,7 +326,7 @@ F2・F3・F7〜F10 と、Tab・矢印・Delete・Esc では曲は進みません
 サンプルの英文を打ったときの、左右の手の負担・手が入れ替わる割合(交互率)・手の移動距離を、ほかの配置と比べて計算できる。
 
 ```bash
-npm run analyze:layout
+npm run analyze:layout   # Node.js 22.18 以降
 ```
 
 結果の一部(普通の英文 447 文字):
@@ -330,6 +346,10 @@ npm run analyze:layout
 
 ファームウェアは `firmware/tsdk61_esp32_ble/tsdk61_esp32_ble.ino`。Arduino IDE で開いて書き込む(フォルダ名と `.ino` のファイル名が同じなので、そのまま開ける)。必要なライブラリは、ファイルの先頭のコメントに書いてある。押した鍵を、BLE キーボードとして PC に送る。シリアルモニタ(115200bps)にも、押した鍵と入力中の文字が出る。
 
+- 鍵盤と ESP32 の配線(GPIO の番号)も、同じコメントに書いてある。鍵盤の線に 5V をつながないこと
+- PC の Bluetooth 設定では「Memo Pad」という名前で出る。これとペアリングする
+- 起動した直後(リセット直後)は、鍵を押さない
+
 ## 変えたいとき
 
 | 変えたいもの | 場所 |
@@ -338,6 +358,7 @@ npm run analyze:layout
 | 1 通の最大文字数・ログに残す件数・解読の速さ | `lib/config.ts` |
 | 曲 | 画面に MIDI をドロップする。最初の曲を変えるなら、MIDI を `public/songs/` に置き、`lib/config.ts` の `SONG_URL` を変える |
 | 旋律だけ / 和音も鳴らす | `lib/config.ts` の `SONG_MODE`(`melody` / `chords`) |
+| 放送の間隔・受信側で表示するまでの遅れ・数字から文字に変わる速さ | `lib/config.ts` の `BROADCAST_INTERVAL_MS`・`PLAYBACK_DELAY_MS`・`REVEAL_MS` |
 | 鍵盤の配置 | `lib/keymap.ts` の `LAYOUT`(ESP32 の .ino の `LAYOUT` と同じにすること) |
 | 音(ピアノの録音) | `lib/samplePiano.ts`(音量 `VELOCITY`、余韻 `RELEASE` など)。録音は `public/samples/piano/` |
 | 録音が読めないときの内蔵シンセ | `lib/synth.ts`(倍音の強さ `HARM` など) |
@@ -357,7 +378,7 @@ components/
   ReceiverScreen.tsx  受信側の画面
   PianoSide.tsx       ピアノ側(放送と音)
   RemoteTerminal.tsx  URL の指定(room・agent)を読む
-  Terminal.tsx      全体の状態・キー入力・音・解読のアニメーション
+  Terminal.tsx      以前の版の画面(状態・キー入力・解読のアニメーション)
   Stage.tsx         1920×1080 に固定して拡大・縮小
   BootScreen.tsx    起動画面
   Header.tsx / AgentCard.tsx / MessageLog.tsx / OnAir.tsx / ComposeLine.tsx / PianoBar.tsx / Footer.tsx
@@ -374,6 +395,7 @@ lib/
   useLink.ts        以前の版の、通信と照合の状態
   useSong.ts        音源と曲の準備、鍵を押したときの音
   hooks.ts          小さな共通のフック
+  every.ts          画面が裏に回っても間引かれないタイマー(Web Worker)
   secure/room.ts    部屋の名前から鍵を作る
   secure/frame.ts   1536 バイトのフレームと AES-GCM
   secure/chain.ts   1 フレームごとに進む鍵
@@ -381,9 +403,9 @@ lib/
   secure/broadcast.ts ピアノからの放送の暗号
   secure/keystroke.ts 打鍵の中継
   secure/station.ts 以前の版の鍵交換と暗号
-  secure/courier.ts 受け取りの確認と再送
-  radio.ts          ピアノから受信側への一方通行の放送(Supabase Realtime)
-  secure/keys.ts / broadcast.ts / keystroke.ts   放送の鍵・フレーム・打鍵の中継
+  secure/courier.ts 以前の版の、受け取りの確認と再送
+  secure/base64url.ts 鍵や部屋の名前を URL に書ける文字にする
+  secure/*.test.ts / playback.test.ts   テスト(npm test)
   receiverState.ts / playback.ts   受信側の画面の状態と、弾いたリズムのままの再生
   store.ts          鍵などをブラウザに保存する
   engine.ts         音の出し方の共通の形(PianoEngine)
@@ -463,7 +485,7 @@ psk     = HKDF-SHA256(master, "…/psk")      32 バイト  鍵交換に混ぜ�
 
 ### 2. 乱数放送
 
-実装: [`lib/link.ts`](lib/link.ts)、[`lib/secure/station.ts`](lib/secure/station.ts)
+実装: [`lib/link.ts`](lib/link.ts)、[`lib/secure/station.ts`](lib/secure/station.ts)、[`lib/every.ts`](lib/every.ts)(間隔を刻む)
 
 暗号化しても、送った時刻と大きさは隠せない。「23 時に急に何通もやりとりした」ことが分かれば、内容が読めなくても手がかりになる。
 
@@ -478,6 +500,8 @@ psk     = HKDF-SHA256(master, "…/psk")      32 バイト  鍵交換に混ぜ�
 画面の `TX` / `RX` の数字は飾りではなく、流れている暗号文の一部を 10 進数にしたもの。会話がなくても毎秒変わる。
 
 ### 3. フレームの形
+
+実装: [`lib/secure/frame.ts`](lib/secure/frame.ts)
 
 ```
 外側(Supabase に見える形)
@@ -551,6 +575,8 @@ okm        = HKDF-SHA256(psk ‖ 共有秘密, salt = transcript, info = "…/se
 
 ### 6. 1 フレームごとに鍵を替える(対称ラチェット)
 
+実装: [`lib/secure/chain.ts`](lib/secure/chain.ts)
+
 ```
 ck₀ ──HMAC(·, 2)──▶ ck₁ ──HMAC(·, 2)──▶ ck₂ ──▶ …
  │                   │                   │
@@ -615,7 +641,15 @@ Broadcast は、切断中のフレームが消える。そこで、受け取り�
 npm test
 ```
 
-[`lib/secure/secure.test.ts`](lib/secure/secure.test.ts) で、次のことを確かめている。
+放送は [`lib/secure/broadcast.test.ts`](lib/secure/broadcast.test.ts) と [`lib/playback.test.ts`](lib/playback.test.ts) で、次のことを確かめている。
+
+- ピアノ側の鍵には読むための秘密が入っておらず、それを持つ人でも、流れた放送は読めない
+- 弾いていてもいなくても、フレームは同じ大きさで、同じものは二度と流れない
+- 途中から聴き始めても読める。録音・改ざん・偽物のフレームは捨てる
+- フレームの 7 割が消えても、打鍵はすべて 1 回ずつ、弾いたリズムで届く
+- ほぼ同時の打鍵も、順番が入れ替わらない
+
+以前の版(`/chat`)は [`lib/secure/secure.test.ts`](lib/secure/secure.test.ts) で、次のことを確かめている。
 
 - 鍵交換が済み、両方の照合コードが一致する
 - どのフレームも同じ大きさで、同じものは二度と流れない
