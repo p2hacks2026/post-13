@@ -78,6 +78,12 @@ ESP32 の鍵盤がなくても、PC のキーボードで試せる。受信側�
 
 ![鍵盤の配置](docs/images/04-keyboard-layout.png)
 
+<img width="3840" height="2160" alt="IMG_0044" src="https://github.com/user-attachments/assets/eea42034-a632-46dd-b1f5-db466208ccaf" />
+<img width="3840" height="2160" alt="IMG_0042" src="https://github.com/user-attachments/assets/706826bd-dfcd-433d-8af6-a1a405c6e892" />
+<img width="3840" height="2160" alt="IMG_0040" src="https://github.com/user-attachments/assets/6d873ada-ac5f-41a4-ba21-22ba557f4fe4" />
+
+ピアノ本体の画像と内部画像
+
 ## 開発体制
 
 ### 役割分担
