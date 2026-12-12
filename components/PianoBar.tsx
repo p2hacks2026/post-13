@@ -16,7 +16,9 @@ export default function PianoBar({ lit }: { lit: number | null }) {
           key={k.midi}
           className={`black ${k.midi === lit ? "lit" : ""}`}
           style={{ left: `${k.whiteIndex * WHITE_W - 0.75}%` }}
-        />
+        >
+          {k.label}
+        </div>
       ))}
     </div>
   );
