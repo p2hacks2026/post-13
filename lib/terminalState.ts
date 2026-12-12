@@ -1,6 +1,6 @@
-// 画面の状態と、その変え方(reducer)。音や時計などの副作用は components/Terminal.tsx 側で扱う。
+// 画面の状態と、その変え方(reducer)。音や時計、通信などの副作用は components/Terminal.tsx 側で扱う。
 
-import { FIRST_TURN, LOG_LIMIT, MAX_LEN, type AgentId } from "./config";
+import { DECRYPT_BASE_MS, DECRYPT_PER_CHAR_MS, FIRST_TURN, LOG_LIMIT, MAX_LEN, type AgentId } from "./config";
 import { BACKSPACE } from "./keymap";
 
 export interface Message {
@@ -10,6 +10,8 @@ export interface Message {
   time: string; // HH:MM
   /** 解読の進み具合 0〜1。1 未満のあいだは解読中 */
   progress: number;
+  /** 通信するときの、自分の文の届き具合 */
+  delivery?: "sending" | "delivered" | "read";
 }
 
 export type Phase = "boot" | "booting" | "main";
@@ -17,38 +19,21 @@ export type Phase = "boot" | "booting" | "main";
 export interface TermState {
   phase: Phase;
   bootLine: number;
+  /** この画面の工作員。null なら 1 台で 2 人が交互に打つ(通信しない) */
+  me: AgentId | null;
+  /** 1 台で動かすときの手番。通信するときは使わない(いつでも打てる) */
   turn: AgentId;
   draft: string;
   messages: Message[];
-  /** この画面の工作員。null なら 1 台で 2 人が交互に打つ(通信しない) */
-  me: AgentId | null;
-  /** 2 台で共有する状態の版番号。送信・手番の入れ替え・やり直しのたびに増える */
-  rev: number;
-  /** 今の版を作った側 */
-  author: AgentId | null;
-  /** 今の版が「テイクのやり直し」で作られた */
-  reset: boolean;
-}
-
-/** 2 台のあいだで送り合う状態 */
-export interface Snapshot {
-  rev: number;
-  author: AgentId | null;
-  turn: AgentId;
-  reset: boolean;
-  messages: Omit<Message, "progress">[];
 }
 
 export const initialState = (me: AgentId | null): TermState => ({
   phase: "boot",
   bootLine: 0,
+  me,
   turn: FIRST_TURN,
   draft: "",
   messages: [],
-  me,
-  rev: 0,
-  author: null,
-  reset: false,
 });
 
 export type Action =
@@ -56,37 +41,23 @@ export type Action =
   | { type: "bootLine" }
   | { type: "bootDone" }
   | { type: "type"; ch: string }
-  | { type: "send"; time: string }
-  | { type: "tick"; amount: number }
+  | { type: "send"; id: string; time: string }
+  | { type: "receive"; id: string; text: string; time: string }
+  | { type: "delivered"; ids: string[] }
+  | { type: "read"; id: string }
+  | { type: "tick"; ms: number }
   | { type: "switchTurn" }
   | { type: "clearDraft" }
-  | { type: "reset" }
-  | { type: "receive"; snapshot: Snapshot };
+  | { type: "reset" };
 
 export const other = (a: AgentId): AgentId => (a === "A" ? "B" : "A");
 
 export const decryptingMessage = (s: TermState) => s.messages.find((m) => m.progress < 1);
 
-/** 今この画面から文字を打てるか */
-export const canType = (s: TermState) =>
-  s.phase === "main" && !decryptingMessage(s) && (s.me === null || s.me === s.turn);
+/** いま文字を打てるか。1 台で動かすときは、解読が終わって手番が移るまで待つ */
+export const canType = (s: TermState) => s.phase === "main" && (s.me !== null || !decryptingMessage(s));
 
-export function toSnapshot(s: TermState): Snapshot {
-  const dec = decryptingMessage(s);
-  return {
-    rev: s.rev,
-    author: s.author,
-    turn: dec ? other(dec.from) : s.turn,
-    reset: s.reset,
-    messages: s.messages.map(({ id, from, text, time }) => ({ id, from, text, time })),
-  };
-}
-
-type Version = Pick<Snapshot, "rev" | "author">;
-
-/** a の方が新しいか。同時に操作して版番号が並んだら、両方の画面で A 側を採用する */
-export const isNewer = (a: Version, b: Version) =>
-  a.rev > b.rev || (a.rev === b.rev && a.author === "A" && b.author !== "A");
+const add = (s: TermState, m: Message) => [...s.messages, m].slice(-LOG_LIMIT);
 
 export function reducer(s: TermState, a: Action): TermState {
   switch (a.type) {
@@ -108,57 +79,50 @@ export function reducer(s: TermState, a: Action): TermState {
     case "send": {
       const text = s.draft.trim();
       if (!canType(s) || !text) return s;
-      const rev = s.rev + 1;
-      const msg: Message = { id: `${s.turn}-${rev}`, from: s.turn, text, time: a.time, progress: 0 };
+      const msg: Message =
+        s.me === null
+          ? { id: a.id, from: s.turn, text, time: a.time, progress: 0 }
+          : { id: a.id, from: s.me, text, time: a.time, progress: 1, delivery: "sending" };
+      return { ...s, draft: "", messages: add(s, msg) };
+    }
+
+    case "receive":
+      if (s.me === null) return s;
+      return { ...s, messages: add(s, { id: a.id, from: other(s.me), text: a.text, time: a.time, progress: 0 }) };
+
+    case "delivered":
       return {
         ...s,
-        draft: "",
-        rev,
-        author: s.me,
-        reset: false,
-        messages: [...s.messages, msg].slice(-LOG_LIMIT),
+        messages: s.messages.map((m) =>
+          m.delivery === "sending" && a.ids.includes(m.id) ? { ...m, delivery: "delivered" } : m,
+        ),
       };
+
+    case "read": {
+      // 相手が読んだ最後の文より前は、すべて既読
+      const last = s.messages.findIndex((m) => m.id === a.id);
+      if (last < 0 || s.messages[last].delivery === "read") return s;
+      return { ...s, messages: s.messages.map((m, i) => (i <= last && m.delivery ? { ...m, delivery: "read" } : m)) };
     }
 
     case "tick": {
+      const messages = s.messages.map((m) =>
+        m.progress < 1
+          ? { ...m, progress: Math.min(1, m.progress + a.ms / (DECRYPT_BASE_MS + DECRYPT_PER_CHAR_MS * m.text.length)) }
+          : m,
+      );
+      // 1 台で動かすときは、解読が終わったら、受け取った側の手番になる
       const dec = decryptingMessage(s);
-      if (!dec) return s;
-      const progress = Math.min(1, dec.progress + a.amount);
-      return {
-        ...s,
-        // 解読が終わったら、受け取った側の手番になる
-        turn: progress >= 1 ? other(dec.from) : s.turn,
-        messages: s.messages.map((m) => (m.id === dec.id ? { ...m, progress } : m)),
-      };
+      const done = s.me === null && dec && messages.every((m) => m.progress >= 1);
+      return { ...s, messages, turn: done ? other(dec.from) : s.turn };
     }
 
     case "switchTurn":
-      if (decryptingMessage(s)) return s;
-      return { ...s, turn: other(s.turn), draft: "", rev: s.rev + 1, author: s.me, reset: false };
+      if (s.me !== null || decryptingMessage(s)) return s;
+      return { ...s, turn: other(s.turn), draft: "" };
     case "clearDraft":
       return { ...s, draft: "" };
     case "reset":
-      return { ...initialState(s.me), rev: s.rev + 1, author: s.me, reset: true };
-
-    case "receive": {
-      const { rev, author, turn, reset, messages } = a.snapshot;
-      if (!isNewer(a.snapshot, s)) return s;
-      if (reset) return { ...initialState(s.me), rev, author, turn, reset };
-      const last = messages[messages.length - 1];
-      return {
-        ...s,
-        rev,
-        author,
-        turn,
-        reset,
-        draft: turn === s.me ? s.draft : "",
-        // 解読の演出をするのは、届いたばかりの最後の 1 通だけ
-        messages: messages.map((m) => {
-          const fresh = m === last && turn === other(m.from);
-          const known = s.messages.find((k) => k.id === m.id);
-          return { ...m, progress: fresh ? (known?.progress ?? 0) : 1 };
-        }),
-      };
-    }
+      return initialState(s.me);
   }
 }

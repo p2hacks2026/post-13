@@ -17,7 +17,10 @@ export const FREQUENCY = "7.215MHz";
 export const MAX_LEN = 40;
 
 /** ログに残す件数(古いものから消える) */
-export const LOG_LIMIT = 8;
+export const LOG_LIMIT = 200;
+
+/** 通信するとき、フレームを流す間隔(ミリ秒)。短くすると早く届くが、Supabase の利用枠を早く使う */
+export const FRAME_INTERVAL_MS = 1000;
 
 /** 曲。public/ に置いた MIDI ファイルのパス */
 export const SONG_URL = "/songs/senmeri.mid";
