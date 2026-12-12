@@ -1,5 +1,5 @@
-import Terminal from "@/components/Terminal";
+import RemoteTerminal from "@/components/RemoteTerminal";
 
 export default function Page() {
-  return <Terminal />;
+  return <RemoteTerminal />;
 }
