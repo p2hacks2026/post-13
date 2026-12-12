@@ -316,3 +316,67 @@ body {
   display: flex;
   gap: 40px;
 }
+
+/* ---------- 曲の一覧(Tab で開く) ---------- */
+.picker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 1000px;
+  max-height: 800px;
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg);
+  border: 3px solid var(--fg);
+}
+.picker-title {
+  border-bottom: 3px solid var(--fg);
+  padding-bottom: 8px;
+}
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.picker-row {
+  display: flex;
+  gap: 20px;
+  padding: 0 12px;
+  white-space: pre;
+}
+.picker-row .picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-row.sel {
+  background: var(--fg);
+  color: var(--ink);
+  text-shadow: none;
+}
+.picker-foot {
+  font-size: 32px;
+}
+.song-notice {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  max-width: 860px;
+  padding: 0 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--fg);
+  color: var(--ink);
+  text-shadow: none;
+  font-size: 32px;
+}
+.song-notice.err {
+  background: #ffd060;
+}
