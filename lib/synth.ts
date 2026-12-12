@@ -1,19 +1,20 @@
 // ピアノ風の音を Web Audio で作る(外部の音源ファイルは使わない。撮影現場がオフラインでも鳴る)。
 // tsdk61_song.py の Engine と同じ作り: 倍音を重ね、高い音ほど早く減衰する。
 
-const HARM = [1.0, 0.55, 0.32, 0.2, 0.12, 0.07];
+import { MIN_NOTE_LEN, type PianoEngine, type Voice } from "./engine";
+
+const HARM =[1.0, 0.55, 0.32, 0.2, 0.12, 0.07];
 const NOTE_GAIN = 0.22;
 const ATTACK = 0.004; // 秒
-const MIN_LEN = 0.6; // 短く押しても最低これだけは伸ばす(BLE キーボードは押してすぐ離すため)
 const RELEASE = 0.08; // 離したあとの減衰の時定数(秒)
 
-export interface Voice {
+interface SynthVoice {
   env: GainNode;
   oscs: OscillatorNode[];
   start: number;
 }
 
-export class PianoSynth {
+export class PianoSynth implements PianoEngine {
   readonly ctx: AudioContext;
   private out: AudioNode;
 
@@ -40,6 +41,7 @@ export class PianoSynth {
   }
 
   noteOn(note: number, velocity = 1): Voice {
+    // (戻り値は共通の Voice。離すときは release() を呼ぶ)
     const ctx = this.ctx;
     const t = ctx.currentTime;
     const freq = 440 * 2 ** ((note - 69) / 12);
@@ -64,11 +66,12 @@ export class PianoSynth {
       osc.stop(t + Math.min(12, tau * 7));
       oscs.push(osc);
     });
-    return { env, oscs, start: t };
+    const voice: SynthVoice = { env, oscs, start: t };
+    return { release: () => this.noteOff(voice) };
   }
 
-  noteOff(v: Voice) {
-    const at = Math.max(this.ctx.currentTime, v.start + MIN_LEN);
+  private noteOff(v: SynthVoice) {
+    const at = Math.max(this.ctx.currentTime, v.start + MIN_NOTE_LEN);
     v.env.gain.setTargetAtTime(0, at, RELEASE);
     for (const o of v.oscs) {
       try {

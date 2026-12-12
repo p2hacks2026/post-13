@@ -1,18 +1,18 @@
 // どの鍵を押しても、曲の「次の音」を鳴らす。tsdk61_song.py の Engine.press / release と同じ動き。
 
 import { parseMidiSteps, type MidiStepOptions, type Step } from "./midi";
-import type { PianoSynth, Voice } from "./synth";
+import type { PianoEngine, Voice } from "./engine";
 
 export class SongPlayer {
   private pos = 0;
   private held = new Map<string, Voice[]>();
 
   constructor(
-    private synth: PianoSynth,
+    private synth: PianoEngine,
     private steps: Step[],
   ) {}
 
-  static async load(synth: PianoSynth, url: string, opts?: MidiStepOptions) {
+  static async load(synth: PianoEngine, url: string, opts?: MidiStepOptions) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`曲を読み込めませんでした: ${url}`);
     const steps = parseMidiSteps(await res.arrayBuffer(), opts);
@@ -41,7 +41,7 @@ export class SongPlayer {
     const vs = this.held.get(id);
     if (!vs) return;
     this.held.delete(id);
-    vs.forEach((v) => this.synth.noteOff(v));
+    vs.forEach((v) => v.release());
   }
 
   releaseAll() {
