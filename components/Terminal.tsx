@@ -14,11 +14,12 @@ import {
 } from "@/lib/config";
 import { hhmm } from "@/lib/cipher";
 import { ENTER, charFromKey, midiForChar } from "@/lib/keymap";
+import { OFFLINE, openLink, type Link } from "@/lib/link";
 import { SongPlayer } from "@/lib/song";
 import type { PianoEngine } from "@/lib/engine";
 import { SamplePiano } from "@/lib/samplePiano";
 import { PianoSynth } from "@/lib/synth";
-import { decryptingMessage, initialState, other, reducer } from "@/lib/terminalState";
+import { decryptingMessage, initialState, other, reducer, toSnapshot } from "@/lib/terminalState";
 import AgentCard, { type AgentCardProps } from "./AgentCard";
 import BootScreen from "./BootScreen";
 import ComposeLine from "./ComposeLine";
@@ -30,8 +31,17 @@ import Stage from "./Stage";
 
 const BOOT_LINE_MS = 380;
 
-export default function Terminal() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+interface Props {
+  /** 通信する部屋と、この画面の工作員。null なら 1 台だけで動く */
+  remote: { room: string; me: AgentId } | null;
+  /** URL の指定の間違いなど、始められない理由 */
+  configError?: string;
+}
+
+export default function Terminal({ remote, configError }: Props) {
+  const room = remote?.room ?? null;
+  const me = remote?.me ?? null;
+  const [state, dispatch] = useReducer(reducer, me, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -42,6 +52,51 @@ export default function Terminal() {
   const [lit, setLit] = useState<number | null>(null);
   const litTimer = useRef<number | undefined>(undefined);
   const [imeWarn, setImeWarn] = useState(false);
+
+  const linkRef = useRef<Link | null>(null);
+  const [link, setLink] = useState(OFFLINE);
+  const [linkError, setLinkError] = useState<string | null>(configError ?? null);
+  /** 送信できるか。回線が切れているあいだは、入力中の文を残したまま待つ */
+  const canSendRef = useRef(true);
+  canSendRef.current = me === null || link.connected;
+  const blockedRef = useRef(false);
+  blockedRef.current = linkError !== null;
+
+  const resetSong = useCallback(() => {
+    const song = songRef.current;
+    if (!song) return;
+    song.reset();
+    setTone({ pos: 0, len: song.length });
+  }, []);
+
+  // 相手の端末との通信
+  useEffect(() => {
+    if (room === null || me === null) return;
+    try {
+      const l = openLink({
+        room,
+        me,
+        current: () => toSnapshot(stateRef.current),
+        onSnapshot: (snapshot) => {
+          if (snapshot.reset) resetSong();
+          dispatch({ type: "receive", snapshot });
+        },
+        onStatus: setLink,
+      });
+      linkRef.current = l;
+      return () => {
+        linkRef.current = null;
+        l.close();
+      };
+    } catch (e) {
+      setLinkError(e instanceof Error ? e.message : String(e));
+    }
+  }, [room, me, resetSong]);
+
+  // 自分の操作で版が進んだら、相手に送る
+  useEffect(() => {
+    if (state.rev > 0 && state.author === me) linkRef.current?.send(toSnapshot(stateRef.current));
+  }, [state.rev, state.author, me]);
 
   // 音の準備。ブラウザは操作があるまで音を出せないので、最初のキー入力の中で呼ぶ
   const ensureAudio = useCallback(async () => {
@@ -70,6 +125,9 @@ export default function Terminal() {
 
   // キー入力
   useEffect(() => {
+    const send = () => {
+      if (canSendRef.current) dispatch({ type: "send", time: hhmm() });
+    };
     const onDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.key === "Process") {
         setImeWarn(true); // 日本語入力がオンになっている
@@ -84,8 +142,7 @@ export default function Terminal() {
           return;
         case "F8": // テイクのやり直し(起動画面に戻る)
           e.preventDefault();
-          songRef.current?.reset();
-          if (songRef.current) setTone({ pos: 0, len: songRef.current.length });
+          resetSong();
           dispatch({ type: "reset" });
           return;
         case "F9": // 入力中の文を消す
@@ -94,7 +151,7 @@ export default function Terminal() {
           return;
         case "F10": // 送信(Enter と同じ)
           e.preventDefault();
-          dispatch({ type: "send", time: hhmm() });
+          send();
           return;
         case "F1":
         case "F5":
@@ -106,6 +163,7 @@ export default function Terminal() {
       const s = stateRef.current;
       if (s.phase === "boot") {
         e.preventDefault();
+        if (blockedRef.current) return;
         void ensureAudio();
         dispatch({ type: "bootStart" });
         return;
@@ -133,7 +191,7 @@ export default function Terminal() {
         litTimer.current = window.setTimeout(() => setLit(null), KEY_LIGHT_MS);
       }
 
-      if (ch === ENTER) dispatch({ type: "send", time: hhmm() });
+      if (ch === ENTER) send();
       else dispatch({ type: "type", ch });
     };
     const onUp = (e: KeyboardEvent) => songRef.current?.release(e.code || e.key);
@@ -147,14 +205,14 @@ export default function Terminal() {
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [ensureAudio]);
+  }, [ensureAudio, resetSong]);
 
   // 起動の演出: 1 行ずつ表示して、終わったらメイン画面へ
   const bootLines = [
     "INITIALIZING CIPHER MODULE ...... OK",
     `LOADING TONE SEQUENCE ........... ${tone.len ? `${tone.len} STEPS` : "----"}`,
-    "HANDSHAKE CH#07 7.215MHz ........ OK",
-    "LINK ESTABLISHED",
+    `HANDSHAKE CH#07 7.215MHz ........ ${me === null || link.connected ? "OK" : "NO CARRIER"}`,
+    me === null || link.peer ? "LINK ESTABLISHED" : "AWAITING REMOTE STATION",
   ];
   useEffect(() => {
     if (state.phase !== "booting") return;
@@ -169,11 +227,11 @@ export default function Terminal() {
   // 解読のアニメーション
   const dec = decryptingMessage(state);
   useEffect(() => {
-    if (!dec) return;
+    if (!dec || state.phase !== "main") return; // 起動画面のあいだに届いた分は、開いてから解読する
     const amount = DECRYPT_TICK_MS / (DECRYPT_BASE_MS + DECRYPT_PER_CHAR_MS * dec.text.length);
     const id = window.setInterval(() => dispatch({ type: "tick", amount }), DECRYPT_TICK_MS);
     return () => window.clearInterval(id);
-  }, [dec?.id, dec?.text.length]);
+  }, [dec?.id, dec?.text.length, state.phase]);
 
   if (state.phase !== "main") {
     return (
@@ -181,7 +239,7 @@ export default function Terminal() {
         <BootScreen
           started={state.phase === "booting"}
           lines={bootLines.slice(0, state.bootLine)}
-          error={songError}
+          error={linkError ?? songError}
         />
       </Stage>
     );
@@ -199,15 +257,34 @@ export default function Terminal() {
       };
     }
     const mine = id === state.turn;
+    if (me !== null && id !== me && !link.peer) {
+      return { ...base, active: mine, status: "× NO SIGNAL", foot: mine ? "AWAITING PEER" : "STANDBY" };
+    }
     return {
       ...base,
       active: mine,
       status: mine ? "▶ ON AIR" : "■ LISTENING",
-      foot: mine ? "YOUR TURN" : "STANDBY",
+      foot: !mine ? "STANDBY" : me === null || id === me ? "YOUR TURN" : "PEER TURN",
     };
   };
 
-  const promptAgent = dec ? other(dec.from) : state.turn;
+  const promptAgent = me ?? (dec ? other(dec.from) : state.turn);
+  const listening = me !== null && state.turn !== me;
+  const hint = dec
+    ? "INPUT LOCKED UNTIL DECRYPTED"
+    : listening
+      ? "AWAITING TRANSMISSION"
+      : `${state.draft.length}/${MAX_LEN}   ${me !== null && !link.connected ? "LINK DOWN - HOLD" : "ENTER = SEND"}`;
+  const linkText =
+    me === null
+      ? null
+      : !link.connected
+        ? "LINK DOWN"
+        : link.duplicate
+          ? `AGENT ${me} IN USE ELSEWHERE`
+          : link.peer
+            ? "LINK OK"
+            : "PEER OFFLINE";
 
   return (
     <Stage>
@@ -221,11 +298,11 @@ export default function Terminal() {
         <ComposeLine
           prompt={AGENTS[promptAgent].code}
           draft={state.draft}
-          locked={!!dec}
-          hint={dec ? "INPUT LOCKED UNTIL DECRYPTED" : `${state.draft.length}/${MAX_LEN}   ENTER = SEND`}
+          locked={!!dec || listening}
+          hint={hint}
         />
         <PianoBar lit={lit} />
-        <Footer tonePos={tone.pos} toneLen={tone.len} error={songError} />
+        <Footer tonePos={tone.pos} toneLen={tone.len} error={songError} link={linkText} />
       </div>
     </Stage>
   );
