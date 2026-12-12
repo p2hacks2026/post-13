@@ -49,6 +49,17 @@ Supabase Realtime で、送信した文を相手の画面に届ける。テー�
 - 相手がいないあいだに送った分は、相手がつながったときに届く。ただしログはサーバーに保存していないので、両方の画面を閉じると消える
 - 何も付けずに `/` を開くと、今まで通り 1 台だけで動く(通信しない)
 
+### 公開(Cloudflare Pages)
+
+静的サイトとして `out/` に書き出して公開する。Supabase の 2 つの値はビルドのときに埋め込まれるので、`.env` か `.env.local` に入れてから実行する。
+
+```bash
+npm run build
+npx wrangler@4 pages deploy out --project-name spy-terminal --branch main
+```
+
+GitHub に push しただけでは公開版は変わらない。変更したら、上の 2 行をもう一度実行する。
+
 ## 撮影の手順
 
 1. ESP32 を PC に BLE キーボードとしてペアリングする
@@ -95,6 +106,7 @@ app/
   page.tsx
   globals.css       見た目のすべて
 components/
+  RemoteTerminal.tsx  URL の指定(room・agent)を読む
   Terminal.tsx      全体の状態・キー入力・音・解読のアニメーション
   Stage.tsx         1920×1080 に固定して拡大・縮小
   BootScreen.tsx    起動画面
