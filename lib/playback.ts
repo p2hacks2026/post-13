@@ -1,5 +1,5 @@
-// 届いた打鍵を、弾いたときと同じ間隔で、必ず届いた順に 1 つずつ出す。
-// 1 つずつ別のタイマーにすると、ほぼ同時の打鍵が前後することがあるので、1 本の列に並べて先頭から出す。
+// 打鍵ごとにタイマーを作ると、ほぼ同時のものが前後することがある。
+// 1 本の列に並べて、必ず先頭から出す。
 
 export class Playback {
   private queue: { due: number; run: () => void }[] = [];
@@ -8,7 +8,6 @@ export class Playback {
 
   constructor(private clock: () => number = () => performance.now()) {}
 
-  /** due: 出したい時刻。前のものより早ければ、前のものと同時に(直後に)出す */
   add(due: number, run: () => void) {
     this.lastDue = Math.max(this.lastDue, due);
     this.queue.push({ due: this.lastDue, run });

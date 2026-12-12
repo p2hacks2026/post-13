@@ -11,8 +11,8 @@ const subscribe = (fn: () => void) => {
 const address = () => window.location.hash.slice(1);
 
 // URL の指定から、1 台で動かすか、離れた相手と通信するかを決める。
-//   /                        1 台で 2 人が交互に打つ(通信しない)
-//   /#room=NAME&agent=A      離れた相手と通信する(相手は agent=B で開く)。NAME は F2 で作る
+//   /chat                        1 台で 2 人が交互に打つ(通信しない)
+//   /chat#room=NAME&agent=A      離れた相手と通信する(相手は agent=B で開く)。NAME は F2 で作る
 // 部屋の名前は 2 人だけの秘密。# より後ろは Web サーバーに送られないので、必ずそこに書く。
 export default function RemoteTerminal() {
   const addr = useSyncExternalStore(subscribe, address, () => null);

@@ -3,7 +3,7 @@ import test from "node:test";
 import { EPOCH_FRAMES, PAYLOAD, Receiver, Transmitter } from "./broadcast";
 import { channelKeys, exportPianoKey, exportReceiverKey, importPianoKey, importReceiverKey, newReceiverKey } from "./keys";
 import { KeyLog, KeyReader, RESET, WINDOW, type Heard } from "./keystroke";
-import { FRAME_SIZE } from "./station";
+import { FRAME_SIZE } from "./frame";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const text = (b: Uint8Array | null) => b && new TextDecoder().decode(b);
