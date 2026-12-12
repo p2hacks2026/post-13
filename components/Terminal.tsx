@@ -17,6 +17,7 @@ import { newRoom } from "@/lib/secure/room";
 import { SongPlayer } from "@/lib/song";
 import type { PianoEngine } from "@/lib/engine";
 import { SamplePiano } from "@/lib/samplePiano";
+import { useSongLibrary } from "@/lib/useSongLibrary";
 import { PianoSynth } from "@/lib/synth";
 import { canType, decryptingMessage, initialState, other, reducer } from "@/lib/terminalState";
 import AgentCard, { type AgentCardProps } from "./AgentCard";
@@ -27,6 +28,7 @@ import Header from "./Header";
 import MessageLog from "./MessageLog";
 import OnAir from "./OnAir";
 import PianoBar from "./PianoBar";
+import SongPicker from "./SongPicker";
 import Stage from "./Stage";
 
 const BOOT_LINE_MS = 380;
@@ -87,6 +89,19 @@ export default function Terminal({ remote, configError }: Props) {
     setTone({ pos: 0, len: song.length });
   }, []);
 
+  // 曲の差し替え(MIDI のドラッグ＆ドロップと、Tab で開く一覧)
+  const songs = useSongLibrary({
+    enabled: state.phase === "main",
+    apply: (steps) => {
+      const song = songRef.current;
+      if (!song) return; // 音の準備前。次に選ぶ曲は保存してあり、準備のときに読まれる
+      song.setSteps(steps);
+      setTone({ pos: 0, len: song.length });
+    },
+    onOpen: () => songRef.current?.releaseAll(),
+  });
+  const loadLastSong = songs.loadLast;
+
   // 相手の端末との通信
   useEffect(() => {
     if (room === null || me === null) return;
@@ -146,14 +161,18 @@ export default function Terminal({ remote, configError }: Props) {
     await synth.resume();
     if (!songRef.current) {
       try {
-        const song = await SongPlayer.load(synth, SONG_URL, { mode: SONG_MODE });
+        // 前回選んだ(落として保存した)曲があればそれを、なければ同梱の曲を使う
+        const last = await loadLastSong();
+        const song = last
+          ? new SongPlayer(synth, last)
+          : await SongPlayer.load(synth, SONG_URL, { mode: SONG_MODE });
         songRef.current = song;
         setTone({ pos: song.position, len: song.length });
       } catch (e) {
         setSongError(e instanceof Error ? e.message : String(e));
       }
     }
-  }, []);
+  }, [loadLastSong]);
 
   // キー入力
   useEffect(() => {
@@ -325,6 +344,7 @@ export default function Terminal({ remote, configError }: Props) {
           lines={bootLines.slice(0, state.bootLine)}
           error={linkError ?? songError}
         />
+        <SongPicker {...songs} />
       </Stage>
     );
   }
@@ -400,6 +420,7 @@ export default function Terminal({ remote, configError }: Props) {
         <PianoBar lit={lit} />
         <Footer tonePos={tone.pos} toneLen={tone.len} error={songError} link={linkText} />
       </div>
+      <SongPicker {...songs} />
     </Stage>
   );
 }

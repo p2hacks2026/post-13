@@ -13,6 +13,7 @@ export default function Footer({ tonePos, toneLen, error, link }: Props) {
     <div className="footer dim">
       <span className="footer-keys">
         <span>F1 HELP</span>
+        <span>TAB SONGS</span>
         <span>F5 CIPHER</span>
         <span>F9 ABORT</span>
         <span>F10 SEND</span>

@@ -19,6 +19,13 @@ export class SongPlayer {
     return new SongPlayer(synth, steps);
   }
 
+  /** 曲を差し替える。押している鍵の音を止めて、位置を 0 に戻す */
+  setSteps(steps: Step[]) {
+    this.releaseAll();
+    this.steps = steps;
+    this.pos = 0;
+  }
+
   get position() {
     return this.pos;
   }

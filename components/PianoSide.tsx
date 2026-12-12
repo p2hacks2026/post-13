@@ -11,6 +11,8 @@ import { RESET } from "@/lib/secure/keystroke";
 import { SongPlayer } from "@/lib/song";
 import { PIANO_KEY, PIANO_STARTED, load, save } from "@/lib/store";
 import { PianoSynth } from "@/lib/synth";
+import { useSongLibrary } from "@/lib/useSongLibrary";
+import SongPicker from "./SongPicker";
 
 /** リンク全体でも、鍵だけでも受け付ける */
 const keyIn = (s: string) => s.trim().split("#k=").pop()!;
@@ -27,6 +29,15 @@ export default function PianoSide() {
   const [focused, setFocused] = useState(true);
   const [ime, setIme] = useState(false);
   const pianoRef = useRef<Piano | null>(null);
+  const songRef = useRef<SongPlayer | null>(null);
+
+  // 曲の差し替え(MIDI のドラッグ＆ドロップと、Tab で開く一覧)
+  const songs = useSongLibrary({
+    enabled: sound !== "loading",
+    apply: (steps) => songRef.current?.setSteps(steps),
+    onOpen: () => songRef.current?.releaseAll(),
+  });
+  const loadLastSong = songs.loadLast;
 
   // 鍵を受け取る。最初はリンクの # より後ろから、2 回目からは保存したものを使う
   useEffect(() => {
@@ -85,14 +96,14 @@ export default function PianoSide() {
   useEffect(() => {
     let closed = false;
     let engine: PianoEngine | null = null;
-    let song: SongPlayer | null = null;
     void (async () => {
       try {
         const e = await SamplePiano.create().catch(() => new PianoSynth());
-        const s = await SongPlayer.load(e, SONG_URL, { mode: SONG_MODE });
+        const last = await loadLastSong();
+        const s = last ? new SongPlayer(e, last) : await SongPlayer.load(e, SONG_URL, { mode: SONG_MODE });
         if (closed) return;
         engine = e;
-        song = s;
+        songRef.current = s;
         setSound("ready");
       } catch (e) {
         console.warn("[PianoSide] 曲を読み込めません:", e);
@@ -105,7 +116,7 @@ export default function PianoSide() {
       if (e.key === "F8") {
         // テイクのやり直し。受信側の画面も消す
         e.preventDefault();
-        song?.reset();
+        songRef.current?.reset();
         pianoRef.current?.press(RESET);
         return;
       }
@@ -116,16 +127,17 @@ export default function PianoSide() {
       if (e.repeat) return;
       setIme(false);
       pianoRef.current?.press(ch);
+      const song = songRef.current;
       if (engine && song) {
         void engine.resume(); // ブラウザは操作があるまで音を出せない
         song.press(e.code || e.key);
         setSound("playing");
       }
     };
-    const onUp = (e: KeyboardEvent) => song?.release(e.code || e.key);
+    const onUp = (e: KeyboardEvent) => songRef.current?.release(e.code || e.key);
     const onFocus = () => {
       setFocused(document.hasFocus());
-      if (!document.hasFocus()) song?.releaseAll();
+      if (!document.hasFocus()) songRef.current?.releaseAll();
     };
     onFocus();
     window.addEventListener("keydown", onDown);
@@ -134,13 +146,14 @@ export default function PianoSide() {
     window.addEventListener("blur", onFocus);
     return () => {
       closed = true;
-      song?.releaseAll();
+      songRef.current?.releaseAll();
+      songRef.current = null;
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onFocus);
     };
-  }, []);
+  }, [loadLastSong]);
 
   // 隠した PC の画面が消えて、放送が止まらないようにする
   useEffect(() => {
@@ -161,6 +174,8 @@ export default function PianoSide() {
       {!focused && <div className="alert">CLICK THIS WINDOW. THE PIANO IS NOT HEARD</div>}
       {ime && <div className="alert">IME ON. SWITCH TO DIRECT INPUT</div>}
       {alert && <div className="alert">{alert}</div>}
+      <div>SONG  DROP A .MID FILE, OR TAB = LIST</div>
+      <SongPicker {...songs} />
     </div>
   );
 }
